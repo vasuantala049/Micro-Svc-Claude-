@@ -1,0 +1,24 @@
+{{- if .Values.quota.enabled }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: limits
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  hard:
+    {{- toYaml .Values.quota.hard | nindent 4 }}
+---
+# Applies to pods that set no values of their own, such as certificate solvers.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 25m, memory: 32Mi}
+      default: {memory: 128Mi}
+{{- end }}

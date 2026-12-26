@@ -1,0 +1,44 @@
+# Jenkins Configuration as Code. Change this file, not the web interface.
+jenkins:
+  systemMessage: Configured from deploy/infra/jenkins/jenkins.yaml
+  numExecutors: 1            # the VM is small, so one build runs at a time
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: ${JENKINS_ADMIN_PASSWORD}
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: http://localhost:8080/
+jobs:
+  - script: |
+      multibranchPipelineJob('online-boutique') {
+        branchSources {
+          branchSource {
+            source {
+              git {
+                id('online-boutique')
+                remote("https://github.com/${GITHUB_REPOSITORY}.git")
+                traits {
+                  gitBranchDiscovery()
+                  headWildcardFilter {
+                    includes('*')
+                    excludes('promote/*')
+                  }
+                }
+              }
+            }
+          }
+        }
+        triggers {
+          periodicFolderTrigger { interval('2m') }
+        }
+        orphanedItemStrategy {
+          discardOldItems { numToKeep(10) }
+        }
+      }

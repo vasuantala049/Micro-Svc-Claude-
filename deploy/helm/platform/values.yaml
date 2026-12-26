@@ -1,0 +1,5 @@
+# Overridden by ../online-boutique/values-infra.yaml
+infra:
+  tenantId: ""
+  keyVaultName: ""
+  monitoringClientId: ""

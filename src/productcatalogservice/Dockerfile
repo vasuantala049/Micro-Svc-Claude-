@@ -29,7 +29,7 @@ COPY . .
 ARG SKAFFOLD_GO_GCFLAGS
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} CGO_ENABLED=0 go build -ldflags="-s -w" -gcflags="${SKAFFOLD_GO_GCFLAGS}" -o /productcatalogservice .
 
-FROM gcr.io/distroless/static
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 WORKDIR /src
 COPY --from=builder /productcatalogservice ./server
@@ -41,4 +41,5 @@ COPY products.json .
 ENV GOTRACEBACK=single
 
 EXPOSE 3550
+USER 65532:65532
 ENTRYPOINT ["/src/server"]

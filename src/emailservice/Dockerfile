@@ -48,4 +48,5 @@ COPY --from=builder /usr/local/lib/python3.15/ /usr/local/lib/python3.15/
 COPY . .
 
 EXPOSE 8080
+USER 65532:65532
 ENTRYPOINT [ "python", "email_server.py" ]

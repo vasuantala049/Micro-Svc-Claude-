@@ -1,0 +1,71 @@
+{{- $host := include "boutique.hostname" . }}
+# AKS turns this Gateway into a proxy Deployment and a public load balancer.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/issuer: letsencrypt
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  infrastructure:
+    annotations:
+      # Use the static address that Terraform created.
+      service.beta.kubernetes.io/azure-load-balancer-resource-group: {{ .Values.infra.ingressResourceGroup | quote }}
+      service.beta.kubernetes.io/azure-pip-name: {{ index .Values.infra.publicIpNames .Values.environment | quote }}
+  listeners:
+    - name: http
+      hostname: {{ $host | quote }}
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      hostname: {{ $host | quote }}
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: public-tls     # created by cert-manager
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frontend
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: public
+      sectionName: https
+  hostnames: [{{ $host | quote }}]
+  rules:
+    - backendRefs:
+        - name: frontend
+          port: {{ .Values.services.frontend.port }}
+---
+# Certificate challenges still work: their exact path wins over this redirect.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: public
+      sectionName: http
+  hostnames: [{{ $host | quote }}]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

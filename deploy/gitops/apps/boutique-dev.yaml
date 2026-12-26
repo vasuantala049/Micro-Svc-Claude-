@@ -1,0 +1,29 @@
+# Jenkins updates images-dev.yaml on main, which deploys here automatically.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: boutique-dev
+  namespace: argocd
+spec:
+  project: boutique-dev
+  source:
+    repoURL: https://github.com/vasuantala049/Micro-Svc-Claude-.git
+    targetRevision: main
+    path: deploy/helm/online-boutique
+    helm:
+      releaseName: boutique
+      valueFiles: [values-infra.yaml, values-dev.yaml, images-dev.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}
+    syncOptions: [RespectIgnoreDifferences=true]
+  # The scheduler owns replica counts in dev.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers: [/spec/replicas]

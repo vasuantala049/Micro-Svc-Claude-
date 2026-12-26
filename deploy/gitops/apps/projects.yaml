@@ -1,0 +1,39 @@
+# Each environment can only touch its own namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: boutique-dev
+  namespace: argocd
+spec:
+  sourceRepos: [https://github.com/vasuantala049/Micro-Svc-Claude-.git]
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: dev}
+  clusterResourceWhitelist: []
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: boutique-prod
+  namespace: argocd
+spec:
+  sourceRepos: [https://github.com/vasuantala049/Micro-Svc-Claude-.git]
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: prod}
+  clusterResourceWhitelist: []
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/vasuantala049/Micro-Svc-Claude-.git
+    - https://charts.jetstack.io
+    - https://prometheus-community.github.io/helm-charts
+    - https://grafana-community.github.io/helm-charts
+    - https://grafana.github.io/helm-charts
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: "*"}
+  clusterResourceWhitelist:
+    - {group: "*", kind: "*"}

@@ -1,0 +1,99 @@
+{{- if eq .Values.redis.mode "container" }}
+# Throwaway Redis for dev. Carts are lost whenever it restarts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: redis
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: redis
+    boutique/scalable: "true"
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        {{- include "boutique.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          args: [--save, "", --appendonly, "no", --maxmemory, 96mb, --maxmemory-policy, allkeys-lru]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: redis
+          livenessProbe:
+            tcpSocket:
+              port: redis
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {memory: 160Mi}
+          securityContext:
+            {{- include "boutique.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 64Mi
+{{- else }}
+# Copies the connection string from Key Vault into the redis-addr Secret.
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: redis-addr
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  provider: azure
+  parameters:
+    clientID: {{ required "infra.cartserviceClientId is required" .Values.infra.cartserviceClientId | quote }}
+    keyvaultName: {{ .Values.infra.keyVaultName | quote }}
+    tenantId: {{ .Values.infra.tenantId | quote }}
+    objects: |
+      array:
+        - |
+          objectName: {{ .Values.redis.keyVaultSecretName }}
+          objectType: secret
+  secretObjects:
+    - secretName: redis-addr
+      type: Opaque
+      data:
+        - key: REDIS_ADDR
+          objectName: {{ .Values.redis.keyVaultSecretName }}
+{{- end }}

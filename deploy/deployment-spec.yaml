@@ -1,0 +1,170 @@
+# Deployment spec: source of truth for everything generated under deploy/.
+# If a decision changes, change it here first.
+status: approved
+updated: "2026-12-25"
+
+app:
+  name: online-boutique
+  repo: https://github.com/vasuantala049/Micro-Svc-Claude-
+  excluded:              # not built or deployed in any environment
+    - src/shoppingassistantservice   # needs GCP AlloyDB, Secret Manager and Gemini
+    - src/loadgenerator              # test tool
+
+# compute is AKS and packaging is a container image for every component.
+# Service port equals container port. Probes: native gRPC health, except frontend (HTTP).
+defaults:
+  packaging: container
+  compute: aks
+  security: {run_as_non_root: true, read_only_root_fs: true, drop_capabilities: [ALL]}
+  env: {DISABLE_PROFILER: "1", ENABLE_TRACING: "0"}   # the profiler is GCP only
+
+components:
+  - {name: frontend, path: src/frontend, type: ssr, runtime: go, port: 8080, health: "http:/_healthz", public: true,
+     tests: go test,
+     calls: [adservice, recommendationservice, productcatalogservice, cartservice, shippingservice, currencyservice, checkoutservice],
+     env: {ENV_PLATFORM: azure, SHOPPING_ASSISTANT_SERVICE_ADDR: "disabled.invalid:80"}}   # startup panics if unset
+  - {name: checkoutservice, path: src/checkoutservice, type: grpc-api, runtime: go, port: 5050, health: grpc, tests: go test,
+     calls: [productcatalogservice, cartservice, shippingservice, currencyservice, paymentservice, emailservice]}
+  - {name: cartservice, path: src/cartservice/src, type: grpc-api, runtime: dotnet-11, port: 7070, health: grpc, tests: dotnet test,
+     calls: [redis], secrets: [REDIS_ADDR]}
+  - {name: productcatalogservice, path: src/productcatalogservice, type: grpc-api, runtime: go, port: 3550, health: grpc, tests: go test}
+  - {name: shippingservice, path: src/shippingservice, type: grpc-api, runtime: go, port: 50051, health: grpc, tests: go test}
+  - {name: currencyservice, path: src/currencyservice, type: grpc-api, runtime: node, port: 7000, health: grpc, tests: none, env: {PORT: "7000"}}
+  - {name: paymentservice, path: src/paymentservice, type: grpc-api, runtime: node, port: 50051, health: grpc, tests: none, env: {PORT: "50051"}}
+  - {name: emailservice, path: src/emailservice, type: grpc-api, runtime: python, port: 8080, health: grpc, tests: none}
+  - {name: recommendationservice, path: src/recommendationservice, type: grpc-api, runtime: python, port: 8080, health: grpc, tests: none,
+     calls: [productcatalogservice]}
+  - {name: adservice, path: src/adservice, type: grpc-api, runtime: java-25, port: 9555, health: grpc, tests: none}
+
+target:
+  cloud: azure
+  region: centralindia
+  compliance: none
+
+profile:
+  prod: small production, up to a few hundred concurrent users, no planned downtime
+  budget: moderate
+
+environments:
+  dev:
+    namespace: dev
+    replicas: 1
+    autoscaling: false
+    schedule:
+      start: on merge to main, or manually
+      stop: nightly at 23:00 Asia/Kolkata (scales to zero, including Redis)
+    guardrails: [resource quota, limit range, low priority class]
+  prod:
+    namespace: prod
+    replicas: {min: 2, max: 5}
+    autoscaling: hpa on cpu
+    guardrails: [high priority class, pod disruption budgets, topology spread]
+
+cluster:
+  service: aks
+  sku: Base
+  tier: Standard                  # includes the control plane uptime SLA
+  shared_by: [dev, prod]
+  kubernetes_version: "1.36"
+  node_pool: {vm_size: Standard_D4as_v5, min: 2, max: 4}
+  zone_redundant: false
+  network: {plugin: azure-cni-overlay, dataplane: cilium}
+  identity: [oidc-issuer, workload-identity, entra-rbac]
+  upgrades: {node_image: weekly maintenance window, kubernetes: patch channel}
+
+strategy:
+  release: rolling                # maxUnavailable 0, gated by readiness probes
+  branching: trunk-based
+  setup_branch: chore/deployment-setup
+
+provisioning:
+  tool: terraform
+  path: deploy/infra
+  state: azure storage, versioned and locked, created by a one-time bootstrap
+  manages: [resource group, vnet, nsg, aks, acr, managed redis, key vault, identities, jenkins vm, dns, budget alert, uptime check]
+
+cicd:
+  ci:
+    tool: jenkins
+    host: {type: azure-vm, size: Standard_B2as_v2, azure_auth: managed identity}
+    trigger: scm polling, every 2 minutes
+    ignore_paths: [deploy/**]
+    build_scope: changed services only
+    stages_branch: [test, build, scan]
+    stages_main: [test, build, scan, push, update dev, open prod pull request]
+    scanner: trivy, fails on fixable critical vulnerabilities
+    cluster_access: none
+  cd:
+    tool: argocd
+    path: deploy/gitops
+    chart: deploy/helm
+    dev: automatic sync on main
+    prod: automatic sync after an approved pull request
+  image: {registry: acr-basic, tag: git commit sha, reference: digest}
+  promotion: the same image digest moves from dev to prod
+
+data:
+  redis:
+    dev: {type: container, persistence: false}
+    prod: {type: azure-managed-redis, sku: Balanced_B0, high_availability: true, tls: true, access: private endpoint}
+  backups: none                   # carts are temporary; the catalog ships in the image
+
+networking:
+  public_entry: aks application routing, gateway api (approuting-istio)
+  exposed: [frontend]
+  domain:
+    prod: TBD                     # single setting, to be filled in once bought
+    dev: dev.<prod domain>
+    until_then: free cloudapp.azure.com addresses
+  tls: {issuer: letsencrypt, manager: cert-manager}
+  internal_traffic: plaintext grpc, restricted by network policies
+  isolation: dev and prod cannot reach each other
+  admin_access:
+    kubernetes_api: allowed ip addresses only
+    jenkins: ssh tunnel from allowed ip addresses
+    argocd: kubectl port-forward
+    grafana: kubectl port-forward
+
+secrets:
+  store: azure key vault
+  delivery: secrets store csi driver with workload identity
+  items:                          # names only, never values
+    - {name: redis-addr-prod, used_by: cartservice, set_by: terraform}   # also present in the locked state file
+    - {name: github-credentials, used_by: jenkins, set_by: owner}
+    - {name: jenkins-admin-password, used_by: jenkins, set_by: terraform}      # also present in the locked state file
+    - {name: grafana-admin-password, used_by: grafana, set_by: terraform}      # also present in the locked state file
+    - {name: smtp-credentials, used_by: alertmanager, set_by: owner}
+
+observability:
+  stack: [prometheus, alertmanager, grafana, loki]
+  namespace: monitoring
+  retention: {metrics: 15d, logs: 7d}
+  alerts:
+    channel: email
+    rules: [site down, pods restarting, node cpu and memory, redis memory, certificate expiry, argocd out of sync]
+  external_uptime_check: prod site, through azure monitor
+
+rollback:
+  app: revert the promotion commit; argo cd restores the previous image digest
+  infrastructure: revert the terraform change, review the plan, then apply
+  images_kept: last 10 per service
+
+# Azure public list prices for Central India, 2026-12-25, USD, 730 hours, before tax and bandwidth.
+cost_estimate_monthly:
+  nodes_2x_d4as_v5: 162
+  aks_standard_tier: 73
+  jenkins_vm_always_on: 36
+  disks: 65                       # rough: node, Jenkins and monitoring disks
+  redis_b0_two_nodes: 25          # assumes the list price is per node
+  load_balancer_and_ips: 33       # one public address each for dev, prod, Jenkins and outbound traffic
+  private_endpoint: 7
+  acr_basic: 5
+  key_vault_dns_state_uptime: 10  # rough
+  total: 416
+  each_extra_node: 81             # only while the autoscaler needs it
+
+known_gaps:
+  - cartservice always reports healthy, even when Redis is down, so Redis gets its own alert.
+  - currency, payment, email, recommendation and ad services have no automated tests; CI can only build and scan them.
+  - payment and email are mocks; real payments would bring PCI DSS into scope.
+  - One shared cluster means a cluster-level failure affects both environments and in-cluster monitoring.

@@ -1,0 +1,32 @@
+# Written by Jenkins. Do not edit by hand.
+images:
+  adservice:
+    commit: ""
+    digest: ""
+  cartservice:
+    commit: ""
+    digest: ""
+  checkoutservice:
+    commit: ""
+    digest: ""
+  currencyservice:
+    commit: ""
+    digest: ""
+  emailservice:
+    commit: ""
+    digest: ""
+  frontend:
+    commit: ""
+    digest: ""
+  paymentservice:
+    commit: ""
+    digest: ""
+  productcatalogservice:
+    commit: ""
+    digest: ""
+  recommendationservice:
+    commit: ""
+    digest: ""
+  shippingservice:
+    commit: ""
+    digest: ""

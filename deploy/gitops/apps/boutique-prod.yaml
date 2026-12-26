@@ -1,0 +1,23 @@
+# Prod changes only when a pull request that touches its files is merged to main.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: boutique-prod
+  namespace: argocd
+spec:
+  project: boutique-prod
+  source:
+    repoURL: https://github.com/vasuantala049/Micro-Svc-Claude-.git
+    targetRevision: main
+    path: deploy/helm/online-boutique
+    helm:
+      releaseName: boutique
+      valueFiles: [values-infra.yaml, values-prod.yaml, images-prod.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

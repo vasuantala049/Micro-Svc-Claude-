@@ -49,4 +49,5 @@ COPY . .
 ENV PORT="8080"
 EXPOSE 8080
 
+USER 65532:65532
 ENTRYPOINT ["python", "recommendation_server.py"]

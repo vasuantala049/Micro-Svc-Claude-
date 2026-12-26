@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/vasuantala049/Micro-Svc-Claude-.git
+    targetRevision: main
+    path: deploy/helm/platform
+    helm:
+      valueFiles: [../online-boutique/values-infra.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

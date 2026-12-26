@@ -1,0 +1,35 @@
+# Values for the argo-cd Helm chart, installed once by hand; see deploy/RUNBOOK.md.
+global:
+  networkPolicy:
+    create: true
+crds:
+  keep: true
+dex:
+  enabled: false             # local admin login only, reached through a tunnel
+notifications:
+  enabled: false             # Prometheus sends the alerts
+applicationSet:
+  replicas: 0
+configs:
+  params:
+    controller.diff.server.side: "true"
+  cm:
+    timeout.reconciliation: 120s
+controller:
+  metrics:
+    enabled: true
+  resources:
+    requests: {cpu: 150m, memory: 384Mi}
+    limits: {memory: 1Gi}
+server:
+  resources:
+    requests: {cpu: 25m, memory: 96Mi}
+    limits: {memory: 256Mi}
+repoServer:
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 768Mi}
+redis:
+  resources:
+    requests: {cpu: 25m, memory: 32Mi}
+    limits: {memory: 128Mi}

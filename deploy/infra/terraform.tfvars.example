@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars, which Git ignores, and fill in your own values.
+subscription_id        = "00000000-0000-0000-0000-000000000000"
+name_suffix            = "abc123"
+admin_cidrs            = ["203.0.113.7/32"]
+admin_object_ids       = ["00000000-0000-0000-0000-000000000000"] # az ad signed-in-user show --query id
+alert_email            = "alerts@example.com"
+jenkins_ssh_public_key = "ssh-ed25519 AAAA... you@example.com"
+# domain               = "shop.example.com"
+# prod_is_live         = true
