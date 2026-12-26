@@ -1,0 +1,141 @@
+# kube-prometheus-stack: Prometheus, Alertmanager and Grafana
+fullnameOverride: monitoring
+
+# Azure runs these, so there is nothing to scrape.
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeProxy: {enabled: false}
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    retentionSize: 25GB
+    resources:
+      requests: {cpu: 200m, memory: 768Mi}
+      limits: {memory: 2Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: managed-csi
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 32Gi}}
+    additionalScrapeConfigs:
+      # Pods in these namespaces that ask to be scraped: Argo CD, cert-manager and the public gateways.
+      - job_name: annotated-pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {names: [cert-manager, dev, prod]}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            regex: "true"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            regex: (.+)
+            target_label: __metrics_path__
+          - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            regex: (.+);(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+      - job_name: argocd
+        static_configs:
+          - targets: [argocd-application-controller-metrics.argocd.svc:8082]
+
+alertmanager:
+  serviceAccount:
+    name: alertmanager
+  alertmanagerSpec:
+    # The whole configuration, including the SMTP login, comes from Key Vault.
+    useExistingSecret: true
+    configSecret: alertmanager-config
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+    volumes:
+      - name: key-vault
+        csi:
+          driver: secrets-store.csi.k8s.io
+          readOnly: true
+          volumeAttributes: {secretProviderClass: alertmanager-config}
+    volumeMounts:
+      - {name: key-vault, mountPath: /mnt/key-vault, readOnly: true}
+
+grafana:
+  serviceAccount:
+    name: grafana
+  admin:
+    existingSecret: grafana-admin   # holds only the password
+    passwordKey: admin-password
+  env:
+    GF_SECURITY_ADMIN_USER: admin
+  extraSecretMounts:
+    - name: key-vault
+      mountPath: /mnt/key-vault
+      readOnly: true
+      csi:
+        driver: secrets-store.csi.k8s.io
+        readOnly: true
+        volumeAttributes: {secretProviderClass: grafana-admin}
+  additionalDataSources:
+    - {name: Loki, type: loki, uid: loki, access: proxy, url: "http://loki.monitoring.svc:3100"}
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 192Mi}
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 10m, memory: 24Mi}
+    limits: {memory: 96Mi}
+prometheusOperator:
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+additionalPrometheusRulesMap:
+  boutique:
+    groups:
+      - name: boutique
+        rules:
+          - alert: ProdServiceDown
+            expr: kube_deployment_status_replicas_available{namespace="prod"} == 0
+            for: 2m
+            labels: {severity: critical}
+            annotations:
+              summary: "{{ $labels.deployment }} has no running pods in prod"
+          - alert: PodRestarting
+            expr: increase(kube_pod_container_status_restarts_total{namespace=~"dev|prod|argocd|cert-manager|monitoring"}[15m]) > 3
+            labels: {severity: warning}
+            annotations:
+              summary: "{{ $labels.namespace }}/{{ $labels.pod }} keeps restarting"
+          - alert: NodeCPUHigh
+            expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.85
+            for: 15m
+            labels: {severity: warning}
+            annotations:
+              summary: "Node {{ $labels.instance }} has used over 85% CPU for 15 minutes"
+          - alert: NodeMemoryHigh
+            expr: 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.9
+            for: 10m
+            labels: {severity: warning}
+            annotations:
+              summary: "Node {{ $labels.instance }} has used over 90% of its memory for 10 minutes"
+          - alert: CertificateExpiringSoon
+            expr: certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400
+            for: 1h
+            labels: {severity: warning}
+            annotations:
+              summary: "Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} expires within 14 days"
+          - alert: ArgoCDOutOfSync
+            expr: argocd_app_info{sync_status!="Synced"} == 1
+            for: 30m
+            labels: {severity: warning}
+            annotations:
+              summary: "Argo CD application {{ $labels.name }} has been out of sync for 30 minutes"

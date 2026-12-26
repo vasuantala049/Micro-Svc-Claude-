@@ -1,0 +1,8 @@
+environment: prod
+priorityClassName: boutique-prod
+autoscaling:
+  enabled: true
+podDisruptionBudget:
+  enabled: true
+redis:
+  mode: managed

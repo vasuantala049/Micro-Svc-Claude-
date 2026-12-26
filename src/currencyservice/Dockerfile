@@ -42,4 +42,5 @@ COPY . .
 
 EXPOSE 7000
 
+USER 65532:65532
 ENTRYPOINT [ "node", "server.js" ]

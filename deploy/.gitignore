@@ -1,0 +1,4 @@
+# The repo root ignores lock files; this one must be committed.
+!infra/.terraform.lock.hcl
+infra/.terraform/
+*.tfplan

@@ -1,0 +1,16 @@
+# Names and IDs created by Terraform. None of these are secrets.
+# Regenerate after "terraform apply":
+#   terraform -chdir=deploy/infra output -raw helm_values_infra > deploy/helm/online-boutique/values-infra.yaml
+infra:
+  registry: REPLACE_AFTER_TERRAFORM_APPLY
+  tenantId: REPLACE_AFTER_TERRAFORM_APPLY
+  keyVaultName: REPLACE_AFTER_TERRAFORM_APPLY
+  ingressResourceGroup: REPLACE_AFTER_TERRAFORM_APPLY
+  hostnames:
+    dev: replace-after-terraform-apply.invalid
+    prod: replace-after-terraform-apply.invalid
+  publicIpNames:
+    dev: REPLACE_AFTER_TERRAFORM_APPLY
+    prod: REPLACE_AFTER_TERRAFORM_APPLY
+  cartserviceClientId: REPLACE_AFTER_TERRAFORM_APPLY
+  monitoringClientId: REPLACE_AFTER_TERRAFORM_APPLY

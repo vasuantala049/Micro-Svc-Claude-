@@ -1,0 +1,6 @@
+apiVersion: v2
+name: online-boutique
+description: The 10 Online Boutique services, their public gateway and network policies
+type: application
+version: 0.1.0
+kubeVersion: ">=1.34.0-0"

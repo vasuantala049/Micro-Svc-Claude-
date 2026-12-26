@@ -1,0 +1,66 @@
+{{- if .Values.scheduler.enabled }}
+# Starts this namespace after every deploy and scales it to zero each night.
+# Argo CD ignores replica counts here, so it does not fight the scheduler.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: scheduler
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: scheduler
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: scheduler
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: scheduler
+subjects:
+  - kind: ServiceAccount
+    name: scheduler
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: stop
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.scheduler.stopSchedule | quote }}
+  timeZone: {{ .Values.scheduler.timeZone }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      {{- include "boutique.scaleJob" (dict "root" . "replicas" 0) | nindent 6 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: start
+  labels:
+    {{- include "boutique.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  {{- include "boutique.scaleJob" (dict "root" . "replicas" .Values.replicas) | nindent 2 }}
+{{- end }}

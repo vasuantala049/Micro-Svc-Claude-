@@ -1,0 +1,14 @@
+environment: dev
+replicas: 1
+priorityClassName: boutique-dev
+redis:
+  mode: container
+scheduler:
+  enabled: true
+quota:
+  enabled: true
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.memory: 8Gi
+    pods: "40"
